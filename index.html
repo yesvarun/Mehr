@@ -67,7 +67,7 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
 <canvas id="stage"></canvas>
 
 <header>
-  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v7</small></div>
+  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v8</small></div>
   <span class="chip" id="mood">● neutral</span>
   <button class="iconbtn" id="facesBtn" title="Expressions">🎭</button>
   <button class="iconbtn" id="setBtn" title="Settings">⚙</button>
@@ -156,14 +156,17 @@ const EX = {
   resentment:{browY:-.3,browIn:-.55,browAsym:.3,lid:.7,lidLow:.3,smile:-.25,smirk:-.45,yaw:-.22,gx:.45,tilt:-.07},
   suppressed_rage:{browY:-.6,browIn:-1,lid:.95,lidLow:.45,smile:-.1,width:.8,pout:-.6,blush:.45,pitch:.14}
 };
-const EMOTIONS = Object.keys(EX).filter(k => k !== 'listening');
+const EMOTIONS = ['neutral', 'happy', 'disbelief', 'relief', 'joy', 'embarrassed', 'disappointed', 'resentment', 'angry', 'jealousy', 'fear', 'hope', 'confused',
+  'suppressed_rage', 'surprised', 'giddy', 'disgust', 'shock', 'numb', 'sad', 'heartbreak', 'smug', 'tender', 'playful', 'thinking'];
+const PROC_ALIAS = {relief:'happy', joy:'laugh', embarrassed:'shy', disappointed:'sad', jealousy:'resentment', hope:'tender', giddy:'laugh', disgust:'resentment', shock:'surprised', numb:'neutral'};
 const P = {...BASE}, T = {...BASE};
 let currentEmotion = 'neutral', emoIntensity = 1;
 const moodChip = t => document.getElementById('mood').textContent = '● ' + t;
 function setEmotion(name, intensity = 1) {
-  if (!EX[name]) name = 'neutral';
+  if (typeof EMO_ALIAS !== 'undefined' && EMO_ALIAS[name]) name = EMO_ALIAS[name];
+  if (!EMOTIONS.includes(name) && name !== 'listening') name = 'neutral';
   currentEmotion = name; emoIntensity = intensity;
-  const e = EX[name];
+  const e = EX[name] || EX[PROC_ALIAS[name]] || EX.neutral;
   for (const k in BASE) T[k] = BASE[k] + ((e[k] ?? BASE[k]) - BASE[k]) * intensity;
   moodChip(name.replace('_', ' '));
 }
@@ -460,27 +463,57 @@ const SIDE = ['Left', 'Right'];
 // expand "name_" → nameLeft + nameRight
 function ex(o) { const r = {}; for (const k in o) { if (k.endsWith('_')) { for (const s of SIDE) r[k.slice(0, -1) + s] = o[k]; } else r[k] = o[k]; } return r; }
 // m: muscles, h: [pitch(+down), yaw(+her left), roll(+tilt)], g: gaze [x(+her left), y(+up)], blush, tremor
+// Recipes read from the reference clip's 20 labelled emotions (muscle by muscle), plus conversational states.
+// extra motion flags: shake (slow head shake), bounce (laugh bounce), quiver (trembling lips), still (fixed stare), tremor (tension)
 const FACS = {
   neutral:{m:ex({mouthSmile_:.06}), h:[0, 0, 0], g:[0, 0]},
   listening:{m:ex({browInnerUp:.18, browOuterUp_:.12, mouthSmile_:.16, cheekSquint_:.08, eyeWide_:.06}), h:[.03, 0, .1], g:[0, 0]},
-  happy:{m:ex({mouthSmile_:.72, cheekSquint_:.55, eyeSquint_:.32, mouthDimple_:.22, mouthUpperUp_:.12, browOuterUp_:.12, jawOpen:.06, mouthLowerDown_:.08}), h:[-.02, 0, .06], g:[0, .02], blush:.25},
-  laugh:{m:ex({mouthSmile_:1, cheekSquint_:.9, eyeSquint_:.65, eyeBlink_:.35, jawOpen:.42, mouthUpperUp_:.42, mouthLowerDown_:.4, mouthDimple_:.3, browInnerUp:.22, noseSneer_:.18, cheekPuff:.05}), h:[-.16, .04, .1], g:[0, .08], blush:.45},
-  excited:{m:ex({browInnerUp:.6, browOuterUp_:.65, eyeWide_:.5, mouthSmile_:.85, jawOpen:.3, mouthUpperUp_:.3, mouthLowerDown_:.25, cheekSquint_:.3}), h:[-.06, 0, 0], g:[0, .05], blush:.35},
-  shy:{m:{...ex({browInnerUp:.32, mouthPress_:.28, mouthRollLower:.18, cheekSquint_:.22, eyeBlink_:.18, eyeSquint_:.15}), mouthSmileLeft:.42, mouthSmileRight:.24}, h:[.2, .25, .22], g:[.45, -.5], blush:1},
-  tender:{m:ex({mouthSmile_:.45, cheekSquint_:.3, eyeSquint_:.25, browInnerUp:.38, eyeBlink_:.12, mouthDimple_:.12}), h:[.05, 0, .16], g:[0, 0], blush:.45},
-  playful:{m:{...ex({cheekSquint_:.35, eyeSquint_:.2}), mouthSmileLeft:.7, mouthSmileRight:.4, browOuterUpLeft:.45, browInnerUp:.15, mouthDimpleLeft:.3, mouthLeft:.15}, h:[-.03, .06, .14], g:[.25, .05], blush:.3},
-  smug:{m:{...ex({eyeSquint_:.35, eyeBlink_:.22}), mouthSmileLeft:.55, mouthSmileRight:.08, mouthDimpleLeft:.45, mouthPressRight:.32, browOuterUpLeft:.32, browDownRight:.18, noseSneerLeft:.1}, h:[-.13, -.05, -.08], g:[0, 0]},
-  surprised:{m:ex({browInnerUp:.92, browOuterUp_:.9, eyeWide_:.85, jawOpen:.45, mouthFunnel:.22, mouthLowerDown_:.2, mouthUpperUp_:.1}), h:[-.07, 0, 0], g:[0, .05]},
-  disbelief:{m:{...ex({eyeWide_:.3, jawOpen:.12, mouthShrugLower:.32}), browInnerUp:.5, browOuterUpLeft:.9, browDownRight:.32, mouthPressLeft:.22, mouthLeft:.25}, h:[.05, -.04, -.14], g:[0, 0], tremor:.25},
-  confused:{m:{...ex({mouthShrugLower:.22, mouthPucker:.22}), browDownLeft:.5, browOuterUpRight:.62, browInnerUp:.32, eyeSquintLeft:.32, mouthLeft:.3}, h:[0, .03, .22], g:[.2, .1]},
   thinking:{m:{...ex({mouthPucker:.18, browInnerUp:.25}), browDownLeft:.28, mouthRight:.3, mouthPressLeft:.22, eyeSquintLeft:.15}, h:[-.05, -.12, .1], g:[-.5, .55]},
-  sad:{m:ex({browInnerUp:.88, browDown_:.25, mouthFrown_:.6, mouthShrugLower:.32, mouthLowerDown_:.1, eyeBlink_:.22, eyeSquint_:.1, mouthPress_:.1}), h:[.16, 0, -.04], g:[0, -.35]},
-  heartbreak:{m:ex({browInnerUp:1, browDown_:.35, mouthFrown_:.82, mouthStretch_:.35, mouthShrugLower:.5, mouthLowerDown_:.22, jawOpen:.1, eyeSquint_:.32, eyeBlink_:.3, noseSneer_:.15, cheekSquint_:.12}), h:[.2, 0, -.1], g:[0, -.35], tremor:.6},
-  fear:{m:ex({browInnerUp:.92, browOuterUp_:.5, browDown_:.25, eyeWide_:.92, mouthStretch_:.6, jawOpen:.28, mouthLowerDown_:.3, mouthPress_:.1}), h:[.04, .1, 0], g:[.25, 0], tremor:.5},
-  angry:{m:ex({browDown_:.92, eyeSquint_:.42, eyeWide_:.18, noseSneer_:.42, mouthPress_:.5, mouthRollLower:.2, mouthFrown_:.3, jawForward:.2, mouthUpperUp_:.1}), h:[.12, 0, 0], g:[0, .08], blush:.2},
-  resentment:{m:{...ex({browDown_:.5, eyeSquint_:.45, eyeBlink_:.25}), mouthPressLeft:.42, mouthRight:.25, mouthFrownLeft:.32, noseSneerLeft:.26}, h:[.04, -.2, -.07], g:[.45, 0]},
-  suppressed_rage:{m:ex({browDown_:1, eyeSquint_:.3, eyeWide_:.35, noseSneer_:.6, mouthPress_:.82, mouthRollUpper:.3, mouthRollLower:.35, jawForward:.25, mouthFrown_:.15}), h:[.14, 0, 0], g:[0, .05], blush:.5, tremor:.7}
+  happy:{m:ex({mouthSmile_:.7, cheekSquint_:.5, eyeSquint_:.3, mouthDimple_:.2, mouthUpperUp_:.12, browOuterUp_:.1, jawOpen:.05}), h:[-.02, 0, .06], g:[0, .02], blush:.2},
+  // 1 Disbelief — eyes shut, brows knit, lips pressed to one side, slow head shake
+  disbelief:{m:{...ex({eyeBlink_:.88, browDown_:.3, noseSneer_:.12}), browInnerUp:.25, mouthPressLeft:.4, mouthPressRight:.2, mouthLeft:.18, mouthShrugLower:.2}, h:[.08, 0, -.08], g:[0, -.1], shake:1},
+  // 2 Relief — inner brows up, exhale through a teeth-showing grin
+  relief:{m:ex({browInnerUp:.62, eyeSquint_:.3, mouthStretch_:.42, mouthUpperUp_:.42, mouthLowerDown_:.38, mouthSmile_:.35, jawOpen:.14, cheekSquint_:.2}), h:[-.1, 0, .08], g:[0, .1]},
+  // 3 Joy — full open smile, cheeks high, eyes crinkled, head back and tilted
+  joy:{m:ex({mouthSmile_:1, cheekSquint_:.85, eyeSquint_:.55, mouthUpperUp_:.5, mouthLowerDown_:.45, jawOpen:.24, mouthDimple_:.3, browOuterUp_:.22}), h:[-.12, .04, .16], g:[0, .08], blush:.35},
+  // 4 Embarrassed — raised brows, awkward stretched smile, eyes slide away
+  embarrassed:{m:ex({browInnerUp:.45, browOuterUp_:.25, mouthStretch_:.32, mouthSmile_:.3, mouthPress_:.22, eyeSquint_:.12}), h:[.08, .1, .1], g:[.35, -.25], blush:1},
+  // 5 Disappointed — heavy lids, flat pressed mouth, corners slightly down
+  disappointed:{m:ex({eyeBlink_:.28, browInnerUp:.22, mouthPress_:.32, mouthFrown_:.28, mouthShrugLower:.22}), h:[.1, 0, -.04], g:[0, -.15]},
+  // 6 Resentment — narrowed lids, chin down, pressed lips, looking up from under brows
+  resentment:{m:ex({eyeSquint_:.42, eyeBlink_:.3, browDown_:.32, mouthPress_:.45, mouthShrugLower:.22, noseSneer_:.08}), h:[.12, -.06, 0], g:[0, .2]},
+  // 7 Anger — brows slammed down, glare, flared nose, lips pressed and pulled
+  angry:{m:{...ex({browDown_:.85, eyeWide_:.22, eyeSquint_:.25, noseSneer_:.32, mouthPress_:.5, mouthRollLower:.2, mouthFrown_:.3, jawForward:.15}), mouthLeft:.12}, h:[.08, 0, -.08], g:[0, .08], blush:.2},
+  // 8 Jealousy — heavy lids, sideways look, small pout
+  jealousy:{m:{...ex({eyeBlink_:.32, eyeSquint_:.3, mouthPucker:.18, mouthPress_:.3, browInnerUp:.15}), browDownLeft:.22}, h:[.04, -.1, -.1], g:[.5, 0]},
+  // 9 Fear — brows up and drawn together, eyes wide, lips stretched, jaw dropped
+  fear:{m:ex({browInnerUp:.9, browOuterUp_:.42, browDown_:.2, eyeWide_:.72, jawOpen:.2, mouthStretch_:.45, mouthLowerDown_:.22}), h:[.04, .06, 0], g:[.15, 0], tremor:.5},
+  // 10 Hope — lifted brows, open eyes, soft parted smile, chin up
+  hope:{m:ex({browInnerUp:.6, browOuterUp_:.32, mouthSmile_:.45, jawOpen:.12, mouthLowerDown_:.15, eyeWide_:.15}), h:[-.08, 0, .05], g:[0, .25]},
+  // 11 Confused — one eye squints, brows uneven, lips grimace to one side
+  confused:{m:{...ex({browInnerUp:.3, mouthUpperUp_:.18, mouthLowerDown_:.12}), browDownLeft:.45, browOuterUpRight:.5, eyeSquintLeft:.45, mouthStretchLeft:.38, mouthLeft:.25, jawOpen:.05}, h:[0, .05, .2], g:[.3, .3]},
+  // 12 Suppressed rage — flat brows, wide stare, lips pressed thin, nostrils flared
+  suppressed_rage:{m:ex({browDown_:.45, eyeWide_:.38, mouthPress_:.82, mouthRollUpper:.2, mouthRollLower:.25, noseSneer_:.35, jawForward:.15}), h:[.06, 0, 0], g:[0, .05], blush:.45, tremor:.7, still:1},
+  // 13 Surprised — delighted gasp: brows up, eyes closing, mouth open, head back
+  surprised:{m:ex({browInnerUp:.6, browOuterUp_:.7, eyeBlink_:.6, jawOpen:.4, mouthFunnel:.25, mouthSmile_:.25, mouthLowerDown_:.2}), h:[-.16, 0, .05], g:[0, .2]},
+  // 14 Giddy — laughing, eyes shut, huge smile, head bouncing back
+  giddy:{m:ex({eyeBlink_:.72, cheekSquint_:1, eyeSquint_:.6, mouthSmile_:1, jawOpen:.45, mouthUpperUp_:.5, mouthLowerDown_:.5, mouthDimple_:.3, browInnerUp:.2}), h:[-.2, .05, .14], g:[0, .1], blush:.5, bounce:1},
+  // 15 Disgust — nose wrinkled, upper lip raised off the teeth, eyes slide away
+  disgust:{m:ex({noseSneer_:.75, mouthUpperUp_:.7, mouthStretch_:.35, mouthFrown_:.2, mouthLowerDown_:.3, eyeSquint_:.45, browDown_:.4, cheekSquint_:.3}), h:[-.04, -.12, -.1], g:[-.45, -.1]},
+  // 16 Shock — eyes wide, brows high, jaw slack with teeth showing
+  shock:{m:ex({browInnerUp:.72, browOuterUp_:.65, eyeWide_:.82, jawOpen:.25, mouthLowerDown_:.3, mouthUpperUp_:.18, mouthStretch_:.2}), h:[-.05, 0, 0], g:[0, 0], still:1},
+  // 17 Numb — blank, heavy lids, fixed stare
+  numb:{m:ex({eyeBlink_:.22, mouthPress_:.15, browInnerUp:.08}), h:[.03, 0, 0], g:[0, 0], still:1},
+  // 18 Sad — crying: inner brows high, eyes squeezed, mouth corners down, chin pushed up
+  sad:{m:ex({browInnerUp:1, eyeSquint_:.55, eyeBlink_:.5, cheekSquint_:.3, mouthFrown_:.9, mouthShrugLower:.7, mouthStretch_:.4, mouthRollLower:.2, noseSneer_:.2}), h:[.16, 0, -.06], g:[0, -.3], quiver:1},
+  // 19 Heartbreak — brows up, glassy stare, lips parted and trembling
+  heartbreak:{m:ex({browInnerUp:.9, browDown_:.15, mouthFrown_:.55, mouthStretch_:.3, mouthLowerDown_:.2, jawOpen:.08, eyeSquint_:.2, mouthShrugLower:.3}), h:[.08, 0, -.05], g:[0, -.05], quiver:1, tremor:.3},
+  // 20 Smug satisfaction — lids lowered, chin up, closed lopsided smile
+  smug:{m:{...ex({eyeBlink_:.3, eyeSquint_:.25, mouthPress_:.25, mouthDimple_:.3, browOuterUp_:.1}), mouthSmileLeft:.48, mouthSmileRight:.3}, h:[-.13, .04, -.08], g:[0, -.05]},
+  tender:{m:ex({mouthSmile_:.45, cheekSquint_:.3, eyeSquint_:.25, browInnerUp:.38, eyeBlink_:.12, mouthDimple_:.12}), h:[.05, 0, .16], g:[0, 0], blush:.45},
+  playful:{m:{...ex({cheekSquint_:.35, eyeSquint_:.2}), mouthSmileLeft:.7, mouthSmileRight:.4, browOuterUpLeft:.45, browInnerUp:.15, mouthDimpleLeft:.3, mouthLeft:.15}, h:[-.03, .06, .14], g:[.25, .05], blush:.3}
 };
+const EMO_ALIAS = {laugh:'giddy', shy:'embarrassed', excited:'joy'};
 // viseme fallback for models without Oculus visemes
 const VIS_ARKIT = {
   aa:ex({jawOpen:.55, mouthLowerDown_:.25}), E:ex({jawOpen:.28, mouthStretch_:.35, mouthSmile_:.15}), I:ex({jawOpen:.18, mouthStretch_:.42, mouthSmile_:.1}),
@@ -621,7 +654,7 @@ function driveAvatar(dt, t) {
   const tgt = {};
   for (const n in f.m) tgt[n] = f.m[n] * k;
   // micro-expressions: tiny flickers that make a face feel alive
-  microT -= dt; if (microT <= 0) { microT = 2.5 + Math.random() * 4;
+  if (!f.still) microT -= dt; if (microT <= 0) { microT = 2.5 + Math.random() * 4;
     const pool = [{browInnerUp:.12}, ex({browOuterUp_:.1}), ex({mouthSmile_:.08}), ex({cheekSquint_:.08}), {mouthPressLeft:.12}, ex({noseSneer_:.05})];
     micro = pool[Math.floor(Math.random() * pool.length)]; setTimeout(() => micro = {}, 350 + Math.random() * 500); }
   for (const n in micro) tgt[n] = (tgt[n] || 0) + micro[n];
@@ -648,7 +681,7 @@ function driveAvatar(dt, t) {
   for (const s of SIDE) out['eyeBlink' + s] = Math.min(1, (out['eyeBlink' + s] || 0) + avBlink * (1 - (out['eyeBlink' + s] || 0)));
 
   // gaze: emotion gaze + saccades; eyes lead, lids follow
-  avSacT -= dt; if (avSacT <= 0) { avSacT = .5 + Math.random() * 2; avSac = [(Math.random() - .5) * .16, (Math.random() - .5) * .1]; }
+  avSacT -= dt; if (avSacT <= 0) { avSacT = .5 + Math.random() * 2; const a = f.still ? .2 : 1; avSac = [(Math.random() - .5) * .16 * a, (Math.random() - .5) * .1 * a]; }
   const gx = (f.g[0] * k) + avSac[0], gy = (f.g[1] * k) + avSac[1];
   AV.gx = (AV.gx || 0) + (gx - (AV.gx || 0)) * (1 - Math.pow(.0001, dt));
   AV.gy = (AV.gy || 0) + (gy - (AV.gy || 0)) * (1 - Math.pow(.0001, dt));
@@ -667,12 +700,16 @@ function driveAvatar(dt, t) {
   // head: emotion pose + idle sway + speech nods + tremor
   nodImp *= Math.pow(.05, dt);
   const tr = (f.tremor || 0) * k;
+  if (f.quiver) { const q = f.quiver * k * (.5 + .5 * Math.sin(t * 1.7));   // trembling lips/chin
+    setMorph('mouthShrugLower', Math.min(1, (AV.last.mouthShrugLower || 0) + q * .12 * Math.abs(Math.sin(t * 17))));
+    setMorph('mouthLowerDownLeft', Math.min(1, (AV.last.mouthLowerDownLeft || 0) + q * .08 * Math.abs(Math.sin(t * 13)))); setMorph('mouthLowerDownRight', Math.min(1, (AV.last.mouthLowerDownRight || 0) + q * .08 * Math.abs(Math.sin(t * 15)))); }
+  const shake = (f.shake || 0) * k * Math.sin(t * 5.2) * .09, bounce = (f.bounce || 0) * k * Math.abs(Math.sin(t * 7.5)) * -.05;
   AV.h = AV.h || [0, 0, 0];
   const hp = [f.h[0] * k, f.h[1] * k, f.h[2] * k];
   for (let i = 0; i < 3; i++) AV.h[i] += (hp[i] - AV.h[i]) * (1 - Math.pow(.02, dt));
   if (AV.bones.spine) turnBone(AV.bones.spine, Math.sin(t * 1.3) * .012 * fw, 0, 0);   // breathing
-  const pitch = fw * (AV.h[0] * .6 + Math.sin(t * .7) * .018 + (talking ? Math.sin(t * 2.6) * .022 + nodImp * .06 : 0) + tr * Math.sin(t * 23) * .006);
-  const yaw = (AV.h[1] * .7 + Math.sin(t * .37) * .035 + X * .12) * fw + tr * Math.sin(t * 19) * .005;
+  const pitch = fw * (bounce + AV.h[0] * .6 + Math.sin(t * .7) * .018 + (talking ? Math.sin(t * 2.6) * .022 + nodImp * .06 : 0) + tr * Math.sin(t * 23) * .006);
+  const yaw = (shake + AV.h[1] * .7 + Math.sin(t * .37) * .035 + X * .12) * fw + tr * Math.sin(t * 19) * .005;
   const roll = (AV.h[2] * .55 + Math.sin(t * .5) * .015) * fw;
   turnBone(AV.bones.neck, pitch * .4, yaw * .4, roll * .4);
   turnBone(AV.bones.head, pitch * .6, yaw * .6, roll * .6);
