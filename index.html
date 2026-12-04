@@ -13,7 +13,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;font-family:Poppins,"Noto Sans Devanagari","Noto Sans Gurmukhi",sans-serif;color:var(--ink);
 background:radial-gradient(120% 70% at 50% 18%,#7a2a4a 0%,var(--bg1) 38%,var(--bg2) 100%)}
-#stage{position:fixed;inset:0;display:block}
+#stage{position:fixed;inset:0;display:block;width:100vw;height:100vh;height:100dvh}
 #bokeh{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #bokeh i{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,200,120,.35),rgba(255,200,120,0) 70%);animation:float 14s linear infinite}
 @keyframes float{from{transform:translateY(20px)}to{transform:translateY(-40px)}}
@@ -168,7 +168,8 @@ const key = new THREE.DirectionalLight(0xfff1e0, .95); key.position.set(2.5, 3, 
 const rim = new THREE.DirectionalLight(0xff7aa8, .6); rim.position.set(-4, 2, -3); scene.add(rim);
 const fill = new THREE.DirectionalLight(0xffc48a, .3); fill.position.set(-3, -1, 4); scene.add(fill);
 
-const M = (c, r = .55, m = 0, extra = {}) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m, ...extra});
+const lin = c => new THREE.Color(c).convertSRGBToLinear();
+const M = (c, r = .55, m = 0, extra = {}) => new THREE.MeshStandardMaterial({color:lin(c), roughness:r, metalness:m, ...extra});
 const skin = M(0xc68863, .62), skinDark = M(0xb57552, .65), hairM = M(0x160c0a, .42, .05),
       gold = M(0xe2b048, .28, .85), white = M(0xfbf7f2, .35), saree = M(0xc2185b, .5), sareeB = M(0x8e0f43, .55),
       blouse = M(0x6a0d38, .55), flower = M(0xfffbf0, .7); void flower;
@@ -251,7 +252,7 @@ for (const s of [-1, 1]) {
   const j = new THREE.Group(); j.position.set(s * .84, -.15, .09); headG.add(j);
   const stud = new THREE.Mesh(new THREE.SphereGeometry(.028, 12, 10), gold); j.add(stud);
   const chain = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, .08, 6), gold); chain.position.y = -.05; j.add(chain);
-  const bell = new THREE.Mesh(new THREE.ConeGeometry(.07, .11, 20, 1, true), new THREE.MeshStandardMaterial({color:0xe2b048, roughness:.28, metalness:.85, side:THREE.DoubleSide}));
+  const bell = new THREE.Mesh(new THREE.ConeGeometry(.07, .11, 20, 1, true), new THREE.MeshStandardMaterial({color:lin(0xe2b048), roughness:.28, metalness:.85, side:THREE.DoubleSide}));
   bell.position.y = -.14; j.add(bell);
   for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const b = new THREE.Mesh(new THREE.SphereGeometry(.011, 8, 6), white); b.position.set(Math.cos(a) * .07, -.2, Math.sin(a) * .07); j.add(b); }
   jhumkas.push({j, v:0, a:0});
@@ -364,7 +365,7 @@ function drawFace(speakOpen) {
 let speaking = false, speakT = 0, mouthPulse = 0, nextBlink = 2, blinkT = -1, sacT = 0, sac = {x:0, y:0};
 const clock = new THREE.Clock();
 function resize() {
-  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, true); camera.aspect = w / h;
   const portrait = w / h < .9;
   camera.fov = portrait ? 34 : 30;
   camera.position.set(0, -.4, portrait ? 7.4 : 6.6);
