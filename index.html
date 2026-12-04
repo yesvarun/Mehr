@@ -67,7 +67,7 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
 <canvas id="stage"></canvas>
 
 <header>
-  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v6</small></div>
+  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v7</small></div>
   <span class="chip" id="mood">● neutral</span>
   <button class="iconbtn" id="facesBtn" title="Expressions">🎭</button>
   <button class="iconbtn" id="setBtn" title="Settings">⚙</button>
@@ -557,7 +557,8 @@ async function loadAvatar(url, kind = 'glb') {
   if (kind === 'fbx') {
     const {FBXLoader} = await import('three/addons/loaders/FBXLoader.js');
     model = await new FBXLoader().loadAsync(url, prog);
-    model.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(toStandard) : toStandard(o.material); });
+    model.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(toStandard) : toStandard(o.material);
+      if (/lash/i.test(o.name)) for (const m of [].concat(o.material)) { m.transparent = true; m.depthWrite = false; m.color.setRGB(.08, .05, .05); } } });
   } else {
     const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
     const {DRACOLoader} = await import('three/addons/loaders/DRACOLoader.js');
@@ -687,10 +688,10 @@ function resize() {
   const portrait = w / h < .9;
   if (avatarMode && AV.headBox) {
     const c = AV.headBox.getCenter(new THREE.Vector3()), hs = AV.headBox.getSize(new THREE.Vector3()).y;
-    camera.fov = portrait ? 30 : 26; camera.near = .01;
-    const H = hs * (portrait ? 3.3 : 2.7), d = (H / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const ty = c.y - hs * (portrait ? .62 : .35);
-    camera.position.set(c.x, ty + hs * .25, c.z + d); camera.lookAt(c.x, ty, c.z);
+    camera.fov = portrait ? 28 : 24; camera.near = .01;
+    const H = hs * (portrait ? 2.3 : 1.9), d = (H / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const ty = c.y - hs * (portrait ? .45 : .2);
+    camera.position.set(c.x, ty + hs * .12, c.z + d); camera.lookAt(c.x, ty, c.z);
   } else {
     camera.fov = portrait ? 34 : 30; camera.near = .1;
     camera.position.set(0, -.4, portrait ? 7.4 : 6.6);
@@ -861,10 +862,20 @@ async function ask(userText) {
   const body = {systemInstruction:{parts:[{text:systemPrompt()}]}, contents,
     generationConfig:{temperature:.9, maxOutputTokens:300, responseMimeType:'application/json', responseSchema:schema}};
   if (noThinking) body.generationConfig.thinkingConfig = {thinkingBudget:0};
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`;
-  let r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-  if (r.status === 400 && noThinking) { noThinking = false; return ask(userText); }   // model doesn't accept thinkingBudget
-  if (!r.ok) { const e = await r.text(); throw new Error(r.status === 404 ? `Model "${cfg.model}" not found — pick another in ⚙` : `Gemini ${r.status}: ${e.slice(0, 160)}`); }
+  // busy (429/500/503): retry once, then fall back through other Flash models
+  const models = [cfg.model, ...['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'].filter(m => m !== cfg.model)];
+  let r, lastStatus = 0;
+  for (let i = 0; i < models.length + 1; i++) {
+    const model = models[Math.max(0, i - 1)];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.key)}`;
+    r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    if (r.status === 400 && noThinking) { noThinking = false; return ask(userText); }   // model doesn't accept thinkingBudget
+    lastStatus = r.status;
+    if (r.ok) break;
+    if (![429, 500, 503, 404].includes(r.status)) break;
+    if (i === 0) await new Promise(z => setTimeout(z, 1200));
+  }
+  if (!r.ok) { const e = new Error(lastStatus === 400 || lastStatus === 403 ? 'Gemini rejected the API key — check it in ⚙' : 'busy'); e.busy = lastStatus !== 400 && lastStatus !== 403; throw e; }
   const j = await r.json();
   const raw = j.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
   try { return JSON.parse(raw); } catch (e) { return {reply:raw.replace(/[{}"]/g, '').trim() || '…', lang:cfg.lang, emotion:'neutral', intensity:.6}; }
@@ -886,7 +897,11 @@ async function send(text) {
     await speak(res.reply, res.lang || cfg.lang);
     setTimeout(() => { if (!busy && !speaking) setEmotion(['happy', 'tender', 'playful', 'smug'].includes(res.emotion) ? 'happy' : 'neutral', .35); }, 1500);
   } catch (e) {
-    typing.remove(); addMsg('sys', e.message); setEmotion('confused', .8);
+    typing.remove();
+    if (e.busy || e instanceof TypeError) {
+      const m = {en:'Sorry, my thoughts got tangled for a second — say that again?', hi:'माफ़ करना, एक पल को ध्यान भटक गया — फिर से कहोगे?', pa:'ਮਾਫ਼ ਕਰਨਾ, ਇੱਕ ਪਲ ਲਈ ਧਿਆਨ ਭਟਕ ਗਿਆ — ਫੇਰ ਕਹੋਗੇ?'}[cfg.lang];
+      setEmotion('shy', .6); addMsg('her', m); await speak(m, cfg.lang);
+    } else { addMsg('sys', e.message); setEmotion('confused', .8); }
   } finally { busy = false; }
 }
 $('send').onclick = () => send($('txt').value);
