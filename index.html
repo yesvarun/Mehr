@@ -37,8 +37,13 @@ background:linear-gradient(to top,rgba(18,8,18,.95) 55%,rgba(18,8,18,0));pointer
 #langs button{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;padding:9px 9px;min-width:38px}
 #langs button.on{background:var(--gold);color:#2a0f1f;font-weight:600}
 #txt{flex:1;min-width:0;border-radius:22px;border:1px solid rgba(233,184,92,.35);background:rgba(0,0,0,.35);color:var(--ink);font:inherit;font-size:15px;padding:10px 14px;outline:none}
-#mic,#send{width:44px;height:44px;flex:none;border-radius:50%;border:0;font-size:19px;display:grid;place-items:center;color:#2a0f1f;background:var(--gold)}
-#mic.rec{background:var(--rose);color:#fff;animation:pulse 1s infinite}
+#send,#kb{width:44px;height:44px;flex:none;border-radius:50%;border:0;font-size:18px;display:grid;place-items:center;color:#2a0f1f;background:var(--gold)}
+#kb{background:var(--glass);color:var(--ink);border:1px solid rgba(233,184,92,.35)}
+#talk{flex:1;min-width:0;height:52px;border-radius:26px;border:0;font:inherit;font-size:16px;font-weight:600;color:#2a0f1f;background:var(--gold);display:flex;align-items:center;justify-content:center;gap:8px}
+#talk.listen{background:var(--rose);color:#fff;animation:pulse 1.2s infinite}
+#talk.speak{background:#7a3a5e;color:#fff}
+#talk.think{background:#5b2140;color:#fff}
+#typeRow{display:none;gap:8px;margin-top:8px;pointer-events:auto}#typeRow.on{display:flex}
 @keyframes pulse{50%{box-shadow:0 0 0 10px rgba(232,93,122,.25)}}
 #cover{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(18,8,18,.55);backdrop-filter:blur(3px)}
 #cover button{font-family:"Yatra One",cursive;font-size:22px;padding:14px 26px;border-radius:30px;border:1px solid var(--gold);background:rgba(42,15,31,.85);color:var(--gold)}
@@ -62,7 +67,7 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
 <canvas id="stage"></canvas>
 
 <header>
-  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v3</small></div>
+  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v4</small></div>
   <span class="chip" id="mood">● neutral</span>
   <button class="iconbtn" id="facesBtn" title="Expressions">🎭</button>
   <button class="iconbtn" id="setBtn" title="Settings">⚙</button>
@@ -74,8 +79,11 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
     <div id="langs">
       <button data-l="en" class="on">EN</button><button data-l="hi">हिं</button><button data-l="pa">ਪੰ</button>
     </div>
+    <button id="talk">🎤 Start talking</button>
+    <button id="kb" title="Type instead">⌨</button>
+  </div>
+  <div id="typeRow">
     <input id="txt" placeholder="Say something…" autocomplete="off" enterkeyhint="send">
-    <button id="mic" title="Speak">🎤</button>
     <button id="send" title="Send">➤</button>
   </div>
 </div>
@@ -92,7 +100,6 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
   <label>Your name (optional)</label>
   <input id="sName" placeholder="So Mehr can call you by name">
   <div class="check"><input type="checkbox" id="sVoice"> <span>Speak replies aloud</span></div>
-  <div class="check"><input type="checkbox" id="sAuto"> <span>Auto-send when I stop talking</span></div>
   <label>Voice pitch</label>
   <input id="sPitch" type="range" min="0.8" max="1.4" step="0.05">
   <p class="note" id="voiceInfo"></p>
@@ -421,13 +428,13 @@ setEmotion('neutral'); drawFace(0); tick();
 const LS = k => localStorage.getItem('mehr_' + k), SS = (k, v) => localStorage.setItem('mehr_' + k, v);
 const cfg = {
   key: LS('key') || '', model: LS('model') || 'gemini-3.5-flash-lite', name: LS('name') || '',
-  voice: LS('voice') !== '0', auto: LS('auto') !== '0', pitch: +(LS('pitch') || 1.12), lang: LS('lang') || 'en'
+  voice: LS('voice') !== '0', pitch: +(LS('pitch') || 1.12), lang: LS('lang') || 'en'
 };
 let history = []; try { history = JSON.parse(LS('hist') || '[]'); } catch (e) {}
 const $ = id => document.getElementById(id);
 function openSettings() {
   $('sKey').value = cfg.key; $('sModel').value = cfg.model; $('sName').value = cfg.name;
-  $('sVoice').checked = cfg.voice; $('sAuto').checked = cfg.auto; $('sPitch').value = cfg.pitch;
+  $('sVoice').checked = cfg.voice; $('sPitch').value = cfg.pitch;
   const vs = speechSynthesis.getVoices();
   const has = l => vs.some(v => v.lang.toLowerCase().replace('_', '-').startsWith(l));
   $('voiceInfo').textContent = `Voices on this phone — English(IN): ${has('en-in') ? '✓' : '✗'}  Hindi: ${has('hi') ? '✓' : '✗'}  Punjabi: ${has('pa') ? '✓' : '✗'}. ` +
@@ -437,8 +444,8 @@ function openSettings() {
 $('setBtn').onclick = openSettings;
 $('sSave').onclick = () => {
   cfg.key = $('sKey').value.trim(); cfg.model = $('sModel').value.trim() || 'gemini-3.5-flash-lite'; cfg.name = $('sName').value.trim();
-  cfg.voice = $('sVoice').checked; cfg.auto = $('sAuto').checked; cfg.pitch = +$('sPitch').value;
-  SS('key', cfg.key); SS('model', cfg.model); SS('name', cfg.name); SS('voice', cfg.voice ? 1 : 0); SS('auto', cfg.auto ? 1 : 0); SS('pitch', cfg.pitch);
+  cfg.voice = $('sVoice').checked; cfg.pitch = +$('sPitch').value;
+  SS('key', cfg.key); SS('model', cfg.model); SS('name', cfg.name); SS('voice', cfg.voice ? 1 : 0); SS('pitch', cfg.pitch);
   $('settings').close();
 };
 $('sClear').onclick = () => { history = []; SS('hist', '[]'); $('log').innerHTML = ''; $('settings').close(); };
@@ -451,7 +458,7 @@ $('facesBtn').onclick = () => $('facesDlg').showModal();
 // language toggle (mic language + hint to model)
 const langBtns = [...document.querySelectorAll('#langs button')];
 function setLang(l) { cfg.lang = l; SS('lang', l); langBtns.forEach(b => b.classList.toggle('on', b.dataset.l === l));
-  $('txt').placeholder = {en:'Say something…', hi:'कुछ कहिए…', pa:'ਕੁਝ ਕਹੋ…'}[l]; }
+  $('txt').placeholder = {en:'Say something…', hi:'कुछ कहिए…', pa:'ਕੁਝ ਕਹੋ…'}[l]; const tb = document.getElementById('talk'); if (tb && tb.dataset.state) ui(tb.dataset.state); }
 langBtns.forEach(b => b.onclick = () => setLang(b.dataset.l)); setLang(cfg.lang);
 
 /* ---------------- chat log ---------------- */
@@ -482,7 +489,7 @@ function speak(text, lang) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.pitch = cfg.pitch; u.rate = lang === 'en' ? 1 : .95;
     const done = () => { clearTimeout(speakTimer); speaking = false; res(); };
-    u.onstart = () => { speaking = true; speakT = 0; };
+    u.onstart = () => { speaking = true; speakT = 0; if (convo) ui('speak'); };
     u.onboundary = () => { mouthPulse = 1; };
     u.onend = done; u.onerror = done;
     speaking = true; speakT = 0;
@@ -490,7 +497,7 @@ function speak(text, lang) {
     speechSynthesis.speak(u);
   });
 }
-function fakeSpeak(text) { speaking = true; speakT = 0; return new Promise(r => setTimeout(() => { speaking = false; r(); }, Math.min(6000, 600 + text.length * 45))); }
+function fakeSpeak(text) { speaking = true; speakT = 0; if (convo) ui('speak'); return new Promise(r => setTimeout(() => { speaking = false; r(); }, Math.min(6000, 600 + text.length * 45))); }
 let lastNote = 0; function sysNote(t) { if (Date.now() - lastNote > 20000) { addMsg('sys', t); lastNote = Date.now(); } }
 
 /* ---------------- brain (Gemini) ---------------- */
@@ -543,22 +550,50 @@ $('send').onclick = () => send($('txt').value);
 $('txt').addEventListener('keydown', e => { if (e.key === 'Enter') send($('txt').value); });
 $('txt').addEventListener('focus', () => { if (!busy) setEmotion('listening'); });
 
-/* ---------------- voice in ---------------- */
+/* ---------------- voice in: hands-free conversation ----------------
+   Tap once: Mehr listens. When you stop talking she replies, then listens again by herself.
+   Tap while she speaks: she stops and listens. Tap while listening: conversation ends. */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, recOn = false;
-$('mic').onclick = () => {
-  if (!SR) { addMsg('sys', 'Voice input needs Chrome on Android.'); return; }
-  if (recOn) { rec.stop(); return; }
-  speechSynthesis.cancel(); speaking = false;
+let rec = null, recOn = false, convo = false, quietTries = 0;
+const talk = $('talk');
+const LBL = {
+  idle:{en:'🎤 Start talking', hi:'🎤 बात शुरू करें', pa:'🎤 ਗੱਲ ਸ਼ੁਰੂ ਕਰੋ'},
+  listen:{en:'Listening… tap to stop', hi:'सुन रही हूँ… रोकने को टैप करें', pa:'ਸੁਣ ਰਹੀ ਹਾਂ… ਰੋਕਣ ਲਈ ਟੈਪ ਕਰੋ'},
+  think:{en:'Thinking…', hi:'सोच रही हूँ…', pa:'ਸੋਚ ਰਹੀ ਹਾਂ…'},
+  speak:{en:'Speaking… tap to interrupt', hi:'बोल रही हूँ… टैप करके टोकें', pa:'ਬੋਲ ਰਹੀ ਹਾਂ… ਟੈਪ ਕਰਕੇ ਟੋਕੋ'}};
+function ui(state) { talk.className = state === 'idle' ? '' : state; talk.textContent = LBL[state][cfg.lang]; talk.dataset.state = state; }
+function listen() {
+  if (!convo) return;
+  if (recOn) return;
   rec = new SR(); rec.lang = {en:'en-IN', hi:'hi-IN', pa:'pa-IN'}[cfg.lang]; rec.interimResults = true; rec.continuous = false;
-  let finalText = '';
-  rec.onstart = () => { recOn = true; $('mic').classList.add('rec'); setEmotion('listening'); };
-  rec.onresult = e => { let s = ''; finalText = ''; for (const r of e.results) { s += r[0].transcript; if (r.isFinal) finalText += r[0].transcript; } $('txt').value = s; };
-  rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') addMsg('sys', 'Mic: ' + e.error); };
-  rec.onend = () => { recOn = false; $('mic').classList.remove('rec'); const t = finalText || $('txt').value;
-    if (cfg.auto && t.trim()) send(t); else if (!busy) setEmotion('neutral'); };
-  rec.start();
+  let heard = '';
+  rec.onstart = () => { recOn = true; ui('listen'); setEmotion('listening'); };
+  rec.onresult = e => { heard = ''; for (const r of e.results) heard += r[0].transcript; };
+  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { convo = false; addMsg('sys', 'Microphone permission is blocked — allow it in Chrome site settings.'); } };
+  rec.onend = async () => {
+    recOn = false;
+    if (!convo) { ui('idle'); setEmotion('neutral'); return; }
+    const t = heard.trim();
+    if (!t) {                                   // silence: keep waiting, give up after ~1 minute
+      if (++quietTries > 8) { convo = false; ui('idle'); setEmotion('neutral'); return; }
+      setTimeout(listen, 250); return;
+    }
+    quietTries = 0;
+    ui('think');
+    await send(t);
+    if (convo) setTimeout(listen, 350);
+  };
+  try { rec.start(); } catch (e) { setTimeout(listen, 500); }
+}
+talk.onclick = () => {
+  if (!SR) { addMsg('sys', 'Voice chat needs Chrome on Android. You can type with ⌨.'); return; }
+  const st = talk.dataset.state || 'idle';
+  if (st === 'speak') { speechSynthesis.cancel(); return; }          // interrupt → loop resumes listening
+  if (st === 'listen' || st === 'think') { convo = false; if (recOn) rec.abort(); ui('idle'); setEmotion('neutral'); return; }
+  convo = true; quietTries = 0; speechSynthesis.cancel(); listen();
 };
+$('kb').onclick = () => { const r = $('typeRow'); r.classList.toggle('on'); if (r.classList.contains('on')) $('txt').focus(); };
+ui('idle');
 
 /* ---------------- start ---------------- */
 $('start').onclick = () => {
