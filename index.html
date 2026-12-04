@@ -67,7 +67,7 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
 <canvas id="stage"></canvas>
 
 <header>
-  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v5</small></div>
+  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v6</small></div>
   <span class="chip" id="mood">● neutral</span>
   <button class="iconbtn" id="facesBtn" title="Expressions">🎭</button>
   <button class="iconbtn" id="setBtn" title="Settings">⚙</button>
@@ -100,9 +100,9 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
   <label>Your name (optional)</label>
   <input id="sName" placeholder="So Mehr can call you by name">
   <div class="check"><input type="checkbox" id="sVoice"> <span>Speak replies aloud</span></div>
-  <label>Avatar (3D model with ARKit face shapes, .glb)</label>
-  <div class="row" style="margin-top:0"><button class="sec" id="avPick">Choose .glb…</button><button class="sec" id="avDel">Use built-in</button></div>
-  <input type="file" id="avFile" accept=".glb,.gltf,model/gltf-binary" hidden>
+  <label>Avatar (3D model with ARKit face shapes, .glb or .fbx)</label>
+  <div class="row" style="margin-top:0"><button class="sec" id="avPick">Choose .glb / .fbx…</button><button class="sec" id="avDel">Use built-in</button></div>
+  <input type="file" id="avFile" accept=".glb,.fbx,model/gltf-binary" hidden>
   <p class="note" id="avInfo">Built-in face. For a high-detail face, load a rigged avatar.</p>
   <p class="note">Make an original one free at avatarsdk.com (MetaPerson Creator → start from a pre-made base, not a real person's photo) or avaturn.me, export GLB with ARKit blendshapes + visemes. Or upload it to the repo as <b>avatar.glb</b> and it loads automatically.</p>
   <label>Voice pitch</label>
@@ -539,15 +539,34 @@ function turnBone(bone, pitch, yaw, roll) {
   bone.quaternion.copy(_q3.multiply(rest));
 }
 
-async function loadAvatar(url) {
-  const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
-  const {DRACOLoader} = await import('three/addons/loaders/DRACOLoader.js');
-  const {MeshoptDecoder} = await import('three/addons/libs/meshopt_decoder.module.js');
-  const loader = new GLTFLoader();
-  const draco = new DRACOLoader(); draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
-  loader.setDRACOLoader(draco); loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(url, e => { if (e.total) moodChip('loading avatar ' + Math.round(e.loaded / e.total * 100) + '%'); });
-  const model = gltf.scene;
+// FBX exports come with Phong materials: upgrade to physically-based so skin, eyes and lips catch the studio light
+function toStandard(m) {
+  if (!m || m.isMeshStandardMaterial) return m;
+  const texs = [m.map, m.normalMap, m.specularMap, m.bumpMap, m.emissiveMap, m.alphaMap].filter(Boolean);
+  const rough = texs.find(t => /rough/i.test(t.name || (t.image && t.image.src) || ''));
+  const n = new THREE.MeshStandardMaterial({name:m.name, map:m.map || null, normalMap:m.normalMap || null, roughnessMap:rough || null,
+    color:m.map ? new THREE.Color(1, 1, 1) : m.color, roughness:rough ? 1 : .6, metalness:0, transparent:m.transparent, opacity:m.opacity,
+    alphaMap:m.alphaMap || null, alphaTest:m.alphaTest, side:m.side});
+  if (n.map) n.map.colorSpace = THREE.SRGBColorSpace;
+  if (/lash|brow/i.test(m.name)) { n.transparent = true; n.alphaTest = .3; n.depthWrite = false; }
+  return n;
+}
+async function loadAvatar(url, kind = 'glb') {
+  const prog = e => { if (e.total) moodChip('loading avatar ' + Math.round(e.loaded / e.total * 100) + '%'); };
+  let model;
+  if (kind === 'fbx') {
+    const {FBXLoader} = await import('three/addons/loaders/FBXLoader.js');
+    model = await new FBXLoader().loadAsync(url, prog);
+    model.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(toStandard) : toStandard(o.material); });
+  } else {
+    const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
+    const {DRACOLoader} = await import('three/addons/loaders/DRACOLoader.js');
+    const {MeshoptDecoder} = await import('three/addons/libs/meshopt_decoder.module.js');
+    const loader = new GLTFLoader();
+    const draco = new DRACOLoader(); draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+    loader.setDRACOLoader(draco); loader.setMeshoptDecoder(MeshoptDecoder);
+    model = (await loader.loadAsync(url, prog)).scene;
+  }
   const map = morphIndex(model);
   const arkit = Object.keys(map).filter(k => !k.startsWith('viseme_')).length;
   if (arkit < 20) throw new Error('This model has no ARKit face shapes (' + arkit + ' found) — export it with ARKit blendshapes.');
@@ -557,6 +576,7 @@ async function loadAvatar(url) {
   // face the camera (+z)
   scene.add(model); model.updateMatrixWorld(true);
   const headMesh = Object.values(map).flat().map(p => p[0]).sort((a, b) => Object.keys(b.morphTargetDictionary).length - Object.keys(a.morphTargetDictionary).length)[0];
+  { const h0 = new THREE.Box3().setFromObject(headMesh).getSize(new THREE.Vector3()).y; if (h0 > 0) { model.scale.multiplyScalar(.26 / h0); model.updateMatrixWorld(true); } }
   const hb = new THREE.Box3().setFromObject(headMesh), hc = hb.getCenter(new THREE.Vector3());
   const eyesM = []; model.traverse(o => { if (o.isMesh && /eye(?!lash|brow)/i.test(o.name) && !/head/i.test(o.name)) eyesM.push(o); });
   if (eyesM.length) { const ec = new THREE.Box3().setFromObject(eyesM[0]).getCenter(new THREE.Vector3()); if (ec.z < hc.z - .005) { model.rotation.y = Math.PI; model.updateMatrixWorld(true); } }
@@ -753,18 +773,21 @@ $('sClear').onclick = () => { history = []; SS('hist', '[]'); $('log').innerHTML
 const idb = (() => { let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('mehr', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
   const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode); const q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
   return {get:k => tx('readonly', s => s.get(k)), set:(k, v) => tx('readwrite', s => s.put(v, k)), del:k => tx('readwrite', s => s.delete(k))}; })();
-async function tryAvatar(url, label) {
-  try { const info = await loadAvatar(url); $('avInfo').textContent = label + ' · ' + info; return true; }
+async function tryAvatar(url, label, kind) {
+  try { const info = await loadAvatar(url, kind); $('avInfo').textContent = label + ' · ' + info; return true; }
   catch (e) { $('avInfo').textContent = label + ' failed: ' + e.message; return false; }
 }
 async function bootAvatar() {
-  try { const blob = await idb.get('avatar'); if (blob && await tryAvatar(URL.createObjectURL(blob), 'Your avatar')) return; } catch (e) {}
-  try { const r = await fetch('avatar.glb', {method:'HEAD', cache:'no-store'}); if (r.ok && await tryAvatar('avatar.glb', 'avatar.glb from repo')) return; } catch (e) {}
+  try { const rec = await idb.get('avatar'); if (rec && rec.blob && await tryAvatar(URL.createObjectURL(rec.blob), 'Your avatar', rec.kind)) return; } catch (e) {}
+  for (const [f, kind] of [['avatar.glb', 'glb'], ['avatar.fbx', 'fbx']]) {
+    try { const r = await fetch(f, {method:'HEAD', cache:'no-store'}); if (r.ok && await tryAvatar(f, f + ' from repo', kind)) return; } catch (e) {}
+  }
   moodChip(currentEmotion.replace('_', ' '));
 }
 $('avPick').onclick = () => $('avFile').click();
 $('avFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('avInfo').textContent = 'Loading ' + f.name + '…';
-  if (await tryAvatar(URL.createObjectURL(f), f.name)) { try { await idb.set('avatar', f); } catch (er) {} } };
+  const kind = /\.fbx$/i.test(f.name) ? 'fbx' : 'glb';
+  if (await tryAvatar(URL.createObjectURL(f), f.name, kind)) { try { await idb.set('avatar', {blob:f, kind}); } catch (er) {} } };
 $('avDel').onclick = async () => { try { await idb.del('avatar'); } catch (e) {} unloadAvatar(); $('avInfo').textContent = 'Built-in face.'; };
 bootAvatar();
 
