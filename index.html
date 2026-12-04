@@ -67,7 +67,7 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
 <canvas id="stage"></canvas>
 
 <header>
-  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v4</small></div>
+  <div class="title">Mehr <small>ਮਿਹਰ · मेहर · your trilingual friend · v5</small></div>
   <span class="chip" id="mood">● neutral</span>
   <button class="iconbtn" id="facesBtn" title="Expressions">🎭</button>
   <button class="iconbtn" id="setBtn" title="Settings">⚙</button>
@@ -100,6 +100,11 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
   <label>Your name (optional)</label>
   <input id="sName" placeholder="So Mehr can call you by name">
   <div class="check"><input type="checkbox" id="sVoice"> <span>Speak replies aloud</span></div>
+  <label>Avatar (3D model with ARKit face shapes, .glb)</label>
+  <div class="row" style="margin-top:0"><button class="sec" id="avPick">Choose .glb…</button><button class="sec" id="avDel">Use built-in</button></div>
+  <input type="file" id="avFile" accept=".glb,.gltf,model/gltf-binary" hidden>
+  <p class="note" id="avInfo">Built-in face. For a high-detail face, load a rigged avatar.</p>
+  <p class="note">Make an original one free at avatarsdk.com (MetaPerson Creator → start from a pre-made base, not a real person's photo) or avaturn.me, export GLB with ARKit blendshapes + visemes. Or upload it to the repo as <b>avatar.glb</b> and it loads automatically.</p>
   <label>Voice pitch</label>
   <input id="sPitch" type="range" min="0.8" max="1.4" step="0.05">
   <p class="note" id="voiceInfo"></p>
@@ -112,10 +117,10 @@ dialog .row button{flex:1;padding:10px;border-radius:12px;border:0;font:inherit;
   <div class="row"><button class="sec" onclick="facesDlg.close()">Close</button></div>
 </dialog>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>
-(() => {
-'use strict';
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 /* ---------------- bokeh background ---------------- */
 const bk = document.getElementById('bokeh');
 for (let i = 0; i < 14; i++) {
@@ -153,35 +158,44 @@ const EX = {
 };
 const EMOTIONS = Object.keys(EX).filter(k => k !== 'listening');
 const P = {...BASE}, T = {...BASE};
-let currentEmotion = 'neutral';
+let currentEmotion = 'neutral', emoIntensity = 1;
+const moodChip = t => document.getElementById('mood').textContent = '● ' + t;
 function setEmotion(name, intensity = 1) {
   if (!EX[name]) name = 'neutral';
-  currentEmotion = name;
+  currentEmotion = name; emoIntensity = intensity;
   const e = EX[name];
   for (const k in BASE) T[k] = BASE[k] + ((e[k] ?? BASE[k]) - BASE[k]) * intensity;
-  document.getElementById('mood').textContent = '● ' + name.replace('_', ' ');
+  moodChip(name.replace('_', ' '));
 }
 
 /* ---------------- three.js scene ---------------- */
 const canvas = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.outputEncoding = THREE.sRGBEncoding;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, 1, .1, 100);
 
-scene.add(new THREE.HemisphereLight(0xffe7d6, 0x3b1430, .75));
-const key = new THREE.DirectionalLight(0xfff1e0, .95); key.position.set(2.5, 3, 5); scene.add(key);
-const rim = new THREE.DirectionalLight(0xff7aa8, .6); rim.position.set(-4, 2, -3); scene.add(rim);
-const fill = new THREE.DirectionalLight(0xffc48a, .3); fill.position.set(-3, -1, 4); scene.add(fill);
+const hemi = new THREE.HemisphereLight(0xffe7d6, 0x3b1430, 1);
+const key = new THREE.DirectionalLight(0xfff1e0, 1); key.position.set(2.5, 3, 5);
+const rim = new THREE.DirectionalLight(0xff7aa8, 1); rim.position.set(-4, 2, -3);
+const fill = new THREE.DirectionalLight(0xffc48a, 1); fill.position.set(-3, -1, 4);
+scene.add(hemi, key, rim, fill);
+// studio look: procedural face uses classic intensities; a real avatar gets glamour lighting + reflections
+function setLights(glam) {
+  if (glam) { hemi.intensity = .55; key.intensity = 2.6; key.position.set(1.2, 2.2, 3); rim.intensity = 2.2; rim.position.set(-2.5, 2, -2.5); fill.intensity = .9; fill.position.set(-2.5, .2, 2.5); }
+  else { hemi.intensity = .75 * Math.PI; key.intensity = .95 * Math.PI; key.position.set(2.5, 3, 5); rim.intensity = .6 * Math.PI; rim.position.set(-4, 2, -3); fill.intensity = .3 * Math.PI; fill.position.set(-3, -1, 4); }
+}
+setLights(false);
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), .04).texture;
 
-const lin = c => new THREE.Color(c).convertSRGBToLinear();
-const M = (c, r = .55, m = 0, extra = {}) => new THREE.MeshStandardMaterial({color:lin(c), roughness:r, metalness:m, ...extra});
+const M = (c, r = .55, m = 0, extra = {}) => new THREE.MeshStandardMaterial({color:new THREE.Color(c), roughness:r, metalness:m, ...extra});
 const skin = M(0xc68863, .62), skinDark = M(0xb57552, .65), hairM = M(0x160c0a, .42, .05),
       gold = M(0xe2b048, .28, .85), white = M(0xfbf7f2, .35), saree = M(0xc2185b, .5), sareeB = M(0x8e0f43, .55),
       blouse = M(0x6a0d38, .55), flower = M(0xfffbf0, .7); void flower;
 
-const root = new THREE.Group(); scene.add(root);
+const proc = new THREE.Group(); scene.add(proc);
+const root = new THREE.Group(); proc.add(root);
 const headG = new THREE.Group(); root.add(headG);              // rotates for head motion
 const HS = new THREE.Vector3(.82, 1.08, .92);                    // head ellipsoid scale
 
@@ -193,7 +207,7 @@ const chin = new THREE.Mesh(new THREE.SphereGeometry(.34, 32, 24), skin); chin.p
 const W = Math.PI * .62, T0 = Math.PI * .28, TL = Math.PI * .5, C = 1024;
 const fc = document.createElement('canvas'); fc.width = fc.height = C;
 const fx = fc.getContext('2d');
-const faceTex = new THREE.CanvasTexture(fc); faceTex.encoding = THREE.sRGBEncoding; faceTex.anisotropy = 4;
+const faceTex = new THREE.CanvasTexture(fc); faceTex.colorSpace = THREE.SRGBColorSpace; faceTex.anisotropy = 4;
 const shell = new THREE.Mesh(new THREE.SphereGeometry(1.012, 64, 48, Math.PI / 2 - W / 2, W, T0, TL),
   new THREE.MeshStandardMaterial({map:faceTex, transparent:true, depthWrite:false, roughness:.5, polygonOffset:true, polygonOffsetFactor:-2}));
 head.add(shell);
@@ -220,7 +234,7 @@ function irisTexture() {
   g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
   g.strokeStyle = 'rgba(170,100,45,.35)'; g.lineWidth = 1.5;
   for (let i = 0; i < 70; i++) { const x = Math.random() * 256; g.beginPath(); g.moveTo(x, 52); g.lineTo(x + (Math.random() - .5) * 6, 112); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const irisMat = new THREE.MeshStandardMaterial({map:irisTexture(), roughness:.12});
 const glint = new THREE.MeshBasicMaterial({color:0xffffff});
@@ -259,7 +273,7 @@ for (const s of [-1, 1]) {
   const j = new THREE.Group(); j.position.set(s * .84, -.15, .09); headG.add(j);
   const stud = new THREE.Mesh(new THREE.SphereGeometry(.028, 12, 10), gold); j.add(stud);
   const chain = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, .08, 6), gold); chain.position.y = -.05; j.add(chain);
-  const bell = new THREE.Mesh(new THREE.ConeGeometry(.07, .11, 20, 1, true), new THREE.MeshStandardMaterial({color:lin(0xe2b048), roughness:.28, metalness:.85, side:THREE.DoubleSide}));
+  const bell = new THREE.Mesh(new THREE.ConeGeometry(.07, .11, 20, 1, true), new THREE.MeshStandardMaterial({color:new THREE.Color(0xe2b048), roughness:.28, metalness:.85, side:THREE.DoubleSide}));
   bell.position.y = -.14; j.add(bell);
   for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const b = new THREE.Mesh(new THREE.SphereGeometry(.011, 8, 6), white); b.position.set(Math.cos(a) * .07, -.2, Math.sin(a) * .07); j.add(b); }
   jhumkas.push({j, v:0, a:0});
@@ -371,27 +385,312 @@ function drawFace(speakOpen) {
 /* ---------------- animation loop ---------------- */
 let speaking = false, speakT = 0, mouthPulse = 0, nextBlink = 2, blinkT = -1, sacT = 0, sac = {x:0, y:0};
 const clock = new THREE.Clock();
+/* ---------------- text → viseme timeline (EN / Devanagari / Gurmukhi) ---------------- */
+const DEV_V = {0x905:'aa', 0x906:'aa', 0x907:'I', 0x908:'I', 0x909:'U', 0x90A:'U', 0x90B:'RR', 0x90F:'E', 0x910:'E', 0x913:'O', 0x914:'O'};
+const DEV_M = {0x93E:'aa', 0x93F:'I', 0x940:'I', 0x941:'U', 0x942:'U', 0x943:'RR', 0x947:'E', 0x948:'E', 0x94B:'O', 0x94C:'O'};
+const DEV_C = {};
+[[0x915, 0x919, 'kk'], [0x91A, 0x91E, 'CH'], [0x91F, 0x923, 'DD'], [0x924, 0x927, 'DD'], [0x928, 0x928, 'nn'], [0x92A, 0x92A, 'PP'], [0x92B, 0x92B, 'FF'],
+ [0x92C, 0x92E, 'PP'], [0x92F, 0x92F, 'I'], [0x930, 0x930, 'RR'], [0x932, 0x933, 'nn'], [0x935, 0x935, 'FF'], [0x936, 0x937, 'CH'], [0x938, 0x938, 'SS'], [0x939, 0x939, 'aa'],
+ [0x958, 0x95A, 'kk'], [0x95B, 0x95B, 'SS'], [0x95C, 0x95D, 'DD'], [0x95E, 0x95E, 'FF'], [0x95F, 0x95F, 'I']].forEach(([a, b, v]) => { for (let c = a; c <= b; c++) DEV_C[c] = v; });
+const VOW = new Set(['aa', 'E', 'I', 'O', 'U']);
+function textToPhones(text) {
+  const out = []; let t = 0;
+  const push = (v, d, ci, w = 1) => { out.push({v, t, d, ci, w}); t += d; };
+  const s = text.toLowerCase();
+  const code = i => { let c = s.charCodeAt(i); if (c >= 0xA00 && c <= 0xA7F) c -= 0x100; return c; };
+  for (let i = 0; i < s.length; i++) {
+    const c = code(i), ch = s[i];
+    if (c >= 0x900 && c <= 0x97F) {
+      if (DEV_V[c]) push(DEV_V[c], 95, i);
+      else if (DEV_M[c]) push(DEV_M[c], 95, i);
+      else if (DEV_C[c]) { push(DEV_C[c], 62, i); const n = code(i + 1);
+        const nextIsMark = DEV_M[n] || n === 0x94D || n === 0x93C || n === 0x902 || n === 0x901 || n === 0x970;
+        const wordEnd = !(n >= 0x900 && n <= 0x97F);
+        if (!nextIsMark && !wordEnd) push('aa', 60, i, .6); }
+      else if (c === 0x902 || c === 0x901 || c === 0x970) push('nn', 50, i, .7);
+      else if (c === 0x964 || c === 0x965) push('sil', 260, i);
+      continue;
+    }
+    const two = s.substr(i, 2);
+    if (two === 'th') { push('TH', 70, i); i++; continue; }
+    if (two === 'ch' || two === 'sh') { push('CH', 75, i); i++; continue; }
+    if ('a'.includes(ch)) push('aa', 90, i); else if (ch === 'e') push('E', 85, i); else if (ch === 'i' || ch === 'y') push('I', 80, i);
+    else if (ch === 'o') push('O', 90, i); else if (ch === 'u' || ch === 'w') push('U', 85, i);
+    else if ('bmp'.includes(ch)) push('PP', 70, i); else if ('fv'.includes(ch)) push('FF', 70, i);
+    else if ('ckgqx'.includes(ch)) push('kk', 65, i); else if ('dt'.includes(ch)) push('DD', 60, i);
+    else if ('nl'.includes(ch)) push('nn', 60, i); else if (ch === 'r') push('RR', 60, i); else if ('sz'.includes(ch)) push('SS', 70, i);
+    else if (ch === 'j') push('CH', 70, i); else if (ch === 'h') push('aa', 35, i, .35);
+    else if (/[.!?,;:—–]/.test(ch)) push('sil', ch === ',' ? 160 : 280, i);
+    else if (/\s/.test(ch)) push('sil', 45, i);
+  }
+  return out;
+}
+// active speech timeline
+let SPEECH = null;   // {phones, t0, rate, ended}
+function startPhones(text, rate) { const phones = textToPhones(text); SPEECH = {phones, t0:clock.elapsedTime, rate:rate || 1, idx:0}; }
+function stopPhones() { SPEECH = null; }
+function syncPhones(charIndex) {
+  if (!SPEECH) return;
+  const p = SPEECH.phones.find(p => p.ci >= charIndex); if (!p) return;
+  const want = p.t / 1000 / SPEECH.rate, now = clock.elapsedTime - SPEECH.t0;
+  if (Math.abs(want - now) > .05) SPEECH.t0 = clock.elapsedTime - want;
+  nodImp = 1;
+}
+function currentPhone(t) {
+  if (!SPEECH) return null;
+  const ms = (t - SPEECH.t0) * 1000 * SPEECH.rate, ph = SPEECH.phones;
+  while (SPEECH.idx < ph.length - 1 && ph[SPEECH.idx + 1].t <= ms) SPEECH.idx++;
+  while (SPEECH.idx > 0 && ph[SPEECH.idx].t > ms) SPEECH.idx--;
+  const p = ph[SPEECH.idx];
+  if (!p) return null;
+  if (ms > p.t + p.d + 120) {   // voice still going but estimate ran out: keep talking softly until boundary events resync
+    if (SPEECH.active) { const seq = ['aa', 'nn', 'E', 'DD', 'O', 'kk', 'I', 'PP']; return {v:seq[Math.floor(ms / 95) % seq.length], w:.55}; }
+    return null;
+  }
+  return p;
+}
+const VIS_OPEN = {aa:.7, O:.55, E:.42, I:.3, U:.25, RR:.22, kk:.22, DD:.2, CH:.18, SS:.12, nn:.14, TH:.16, FF:.1, PP:0, sil:0};
+
+/* =====================================================================
+   PROFESSIONAL FACE ENGINE — drives a rigged GLB head (ARKit 52 facial
+   action shapes + Oculus visemes). Every emotion is a FACS recipe:
+   brows, lids, cheeks, nose, lips, jaw — plus gaze, head and breath.
+   ===================================================================== */
+const SIDE = ['Left', 'Right'];
+// expand "name_" → nameLeft + nameRight
+function ex(o) { const r = {}; for (const k in o) { if (k.endsWith('_')) { for (const s of SIDE) r[k.slice(0, -1) + s] = o[k]; } else r[k] = o[k]; } return r; }
+// m: muscles, h: [pitch(+down), yaw(+her left), roll(+tilt)], g: gaze [x(+her left), y(+up)], blush, tremor
+const FACS = {
+  neutral:{m:ex({mouthSmile_:.06}), h:[0, 0, 0], g:[0, 0]},
+  listening:{m:ex({browInnerUp:.18, browOuterUp_:.12, mouthSmile_:.16, cheekSquint_:.08, eyeWide_:.06}), h:[.03, 0, .1], g:[0, 0]},
+  happy:{m:ex({mouthSmile_:.72, cheekSquint_:.55, eyeSquint_:.32, mouthDimple_:.22, mouthUpperUp_:.12, browOuterUp_:.12, jawOpen:.06, mouthLowerDown_:.08}), h:[-.02, 0, .06], g:[0, .02], blush:.25},
+  laugh:{m:ex({mouthSmile_:1, cheekSquint_:.9, eyeSquint_:.65, eyeBlink_:.35, jawOpen:.42, mouthUpperUp_:.42, mouthLowerDown_:.4, mouthDimple_:.3, browInnerUp:.22, noseSneer_:.18, cheekPuff:.05}), h:[-.16, .04, .1], g:[0, .08], blush:.45},
+  excited:{m:ex({browInnerUp:.6, browOuterUp_:.65, eyeWide_:.5, mouthSmile_:.85, jawOpen:.3, mouthUpperUp_:.3, mouthLowerDown_:.25, cheekSquint_:.3}), h:[-.06, 0, 0], g:[0, .05], blush:.35},
+  shy:{m:{...ex({browInnerUp:.32, mouthPress_:.28, mouthRollLower:.18, cheekSquint_:.22, eyeBlink_:.18, eyeSquint_:.15}), mouthSmileLeft:.42, mouthSmileRight:.24}, h:[.2, .25, .22], g:[.45, -.5], blush:1},
+  tender:{m:ex({mouthSmile_:.45, cheekSquint_:.3, eyeSquint_:.25, browInnerUp:.38, eyeBlink_:.12, mouthDimple_:.12}), h:[.05, 0, .16], g:[0, 0], blush:.45},
+  playful:{m:{...ex({cheekSquint_:.25}), mouthSmileLeft:.68, mouthSmileRight:.32, eyeBlinkRight:.95, cheekSquintRight:.55, browOuterUpLeft:.45, browDownRight:.2, mouthLeft:.18}, h:[-.03, .05, .14], g:[0, 0], blush:.3},
+  smug:{m:{...ex({eyeSquint_:.35, eyeBlink_:.22}), mouthSmileLeft:.55, mouthSmileRight:.08, mouthDimpleLeft:.45, mouthPressRight:.32, browOuterUpLeft:.32, browDownRight:.18, noseSneerLeft:.1}, h:[-.13, -.05, -.08], g:[0, 0]},
+  surprised:{m:ex({browInnerUp:.92, browOuterUp_:.9, eyeWide_:.85, jawOpen:.45, mouthFunnel:.22, mouthLowerDown_:.2, mouthUpperUp_:.1}), h:[-.07, 0, 0], g:[0, .05]},
+  disbelief:{m:{...ex({eyeWide_:.3, jawOpen:.12, mouthShrugLower:.32}), browInnerUp:.5, browOuterUpLeft:.9, browDownRight:.32, mouthPressLeft:.22, mouthLeft:.25}, h:[.05, -.04, -.14], g:[0, 0], tremor:.25},
+  confused:{m:{...ex({mouthShrugLower:.22, mouthPucker:.22}), browDownLeft:.5, browOuterUpRight:.62, browInnerUp:.32, eyeSquintLeft:.32, mouthLeft:.3}, h:[0, .03, .22], g:[.2, .1]},
+  thinking:{m:{...ex({mouthPucker:.18, browInnerUp:.25}), browDownLeft:.28, mouthRight:.3, mouthPressLeft:.22, eyeSquintLeft:.15}, h:[-.05, -.12, .1], g:[-.5, .55]},
+  sad:{m:ex({browInnerUp:.88, browDown_:.25, mouthFrown_:.6, mouthShrugLower:.32, mouthLowerDown_:.1, eyeBlink_:.22, eyeSquint_:.1, mouthPress_:.1}), h:[.16, 0, -.04], g:[0, -.35]},
+  heartbreak:{m:ex({browInnerUp:1, browDown_:.35, mouthFrown_:.82, mouthStretch_:.35, mouthShrugLower:.5, mouthLowerDown_:.22, jawOpen:.1, eyeSquint_:.32, eyeBlink_:.3, noseSneer_:.15, cheekSquint_:.12}), h:[.2, 0, -.1], g:[0, -.35], tremor:.6},
+  fear:{m:ex({browInnerUp:.92, browOuterUp_:.5, browDown_:.25, eyeWide_:.92, mouthStretch_:.6, jawOpen:.28, mouthLowerDown_:.3, mouthPress_:.1}), h:[.04, .1, 0], g:[.25, 0], tremor:.5},
+  angry:{m:ex({browDown_:.92, eyeSquint_:.42, eyeWide_:.18, noseSneer_:.42, mouthPress_:.5, mouthRollLower:.2, mouthFrown_:.3, jawForward:.2, mouthUpperUp_:.1}), h:[.12, 0, 0], g:[0, .08], blush:.2},
+  resentment:{m:{...ex({browDown_:.5, eyeSquint_:.45, eyeBlink_:.25}), mouthPressLeft:.42, mouthRight:.25, mouthFrownLeft:.32, noseSneerLeft:.26}, h:[.04, -.2, -.07], g:[.45, 0]},
+  suppressed_rage:{m:ex({browDown_:1, eyeSquint_:.3, eyeWide_:.35, noseSneer_:.6, mouthPress_:.82, mouthRollUpper:.3, mouthRollLower:.35, jawForward:.25, mouthFrown_:.15}), h:[.14, 0, 0], g:[0, .05], blush:.5, tremor:.7}
+};
+// viseme fallback for models without Oculus visemes
+const VIS_ARKIT = {
+  aa:ex({jawOpen:.55, mouthLowerDown_:.25}), E:ex({jawOpen:.28, mouthStretch_:.35, mouthSmile_:.15}), I:ex({jawOpen:.18, mouthStretch_:.42, mouthSmile_:.1}),
+  O:{jawOpen:.38, mouthFunnel:.62}, U:{jawOpen:.12, mouthPucker:.82}, PP:ex({mouthClose:.4, mouthPress_:.45}), FF:ex({mouthRollLower:.5, mouthUpperUp_:.22, jawOpen:.06}),
+  TH:{jawOpen:.16, tongueOut:.18}, DD:{jawOpen:.2}, kk:{jawOpen:.24}, CH:ex({jawOpen:.14, mouthFunnel:.4, mouthUpperUp_:.1}), SS:ex({jawOpen:.08, mouthStretch_:.3}),
+  nn:{jawOpen:.14}, RR:{jawOpen:.14, mouthFunnel:.3}, sil:{}
+};
+const VISEMES = Object.keys(VIS_ARKIT);
+const MOUTH_KEYS = /^(jawOpen|mouthFunnel|mouthPucker|mouthClose|mouthLowerDown|mouthUpperUp|mouthRoll|mouthStretch|mouthShrug)/;
+
+const AV = {model:null, map:{}, hasVis:false, bones:{}, rest:{}, skinMats:[], emo:{}, emoT:{}, vis:{}, visT:{}, info:''};
+let avatarMode = false;
+
+const ARKIT52 = ('browDownLeft browDownRight browInnerUp browOuterUpLeft browOuterUpRight cheekPuff cheekSquintLeft cheekSquintRight eyeBlinkLeft eyeBlinkRight ' +
+  'eyeLookDownLeft eyeLookDownRight eyeLookInLeft eyeLookInRight eyeLookOutLeft eyeLookOutRight eyeLookUpLeft eyeLookUpRight eyeSquintLeft eyeSquintRight eyeWideLeft eyeWideRight ' +
+  'jawForward jawLeft jawOpen jawRight mouthClose mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight mouthFunnel mouthLeft mouthLowerDownLeft mouthLowerDownRight ' +
+  'mouthPressLeft mouthPressRight mouthPucker mouthRight mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft mouthSmileRight mouthStretchLeft mouthStretchRight ' +
+  'mouthUpperUpLeft mouthUpperUpRight noseSneerLeft noseSneerRight tongueOut').split(' ');
+const CANON = {}; for (const n of ARKIT52) CANON[n.toLowerCase()] = n;
+// also accept _L/_R and Left/Right suffix variants used by some exporters
+for (const n of ARKIT52) { const m = n.match(/^(.*)(Left|Right)$/); if (m) CANON[(m[1] + '_' + m[2][0]).toLowerCase()] = n; }
+function canonName(raw) {
+  let n = raw.replace(/^.*[.:|/]/, '').replace(/^(arkit|blendshape\d*|bs|shape)[_-]?/i, '');
+  if (/^viseme[_-]?/i.test(n)) { const v = n.replace(/^viseme[_-]?/i, ''); const hit = VISEMES.find(x => x.toLowerCase() === v.toLowerCase()); return hit ? 'viseme_' + hit : null; }
+  const c = CANON[n.toLowerCase()]; if (c) return c;
+  const hit = VISEMES.find(x => x === n); return hit ? 'viseme_' + hit : null;
+}
+function morphIndex(model) {
+  const map = {};
+  model.traverse(o => {
+    if (o.isMesh && o.morphTargetDictionary) for (const [n, i] of Object.entries(o.morphTargetDictionary)) {
+      const name = canonName(n); if (name) (map[name] = map[name] || []).push([o, i]);
+    }
+  });
+  return map;
+}
+const findBone = (model, re) => { let b = null; model.traverse(o => { if (!b && o.isBone && re.test(o.name)) b = o; }); return b; };
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _e = new THREE.Euler();
+function pointBone(bone, child, dir) {
+  if (!bone || !child) return;
+  bone.updateWorldMatrix(true, true);
+  _v1.setFromMatrixPosition(bone.matrixWorld); _v2.setFromMatrixPosition(child.matrixWorld);
+  const cur = _v2.sub(_v1).normalize();
+  _q1.setFromUnitVectors(cur, dir.clone().normalize());
+  bone.getWorldQuaternion(_q2); _q1.multiply(_q2);
+  bone.parent.getWorldQuaternion(_q3); bone.quaternion.copy(_q3.invert().multiply(_q1));
+  bone.updateWorldMatrix(false, true);
+}
+// rotate a bone by a world-space euler delta on top of its rest pose
+function turnBone(bone, pitch, yaw, roll) {
+  if (!bone) return;
+  const rest = AV.rest[bone.uuid];
+  _e.set(pitch, yaw, roll, 'YXZ'); _q1.setFromEuler(_e);
+  bone.parent.getWorldQuaternion(_q2);
+  _q3.copy(_q2).invert().multiply(_q1).multiply(_q2);      // world delta expressed in parent space
+  bone.quaternion.copy(_q3.multiply(rest));
+}
+
+async function loadAvatar(url) {
+  const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
+  const {DRACOLoader} = await import('three/addons/loaders/DRACOLoader.js');
+  const {MeshoptDecoder} = await import('three/addons/libs/meshopt_decoder.module.js');
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader(); draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+  loader.setDRACOLoader(draco); loader.setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await loader.loadAsync(url, e => { if (e.total) moodChip('loading avatar ' + Math.round(e.loaded / e.total * 100) + '%'); });
+  const model = gltf.scene;
+  const map = morphIndex(model);
+  const arkit = Object.keys(map).filter(k => !k.startsWith('viseme_')).length;
+  if (arkit < 20) throw new Error('This model has no ARKit face shapes (' + arkit + ' found) — export it with ARKit blendshapes.');
+  if (AV.model) { scene.remove(AV.model); }
+  AV.model = model; AV.map = map; AV.hasVis = VISEMES.filter(v => map['viseme_' + v]).length >= 10;
+  AV.info = `${arkit}/52 face muscles · ${AV.hasVis ? 'visemes ✓' : 'visemes built from face shapes'}`;
+  // face the camera (+z)
+  scene.add(model); model.updateMatrixWorld(true);
+  const headMesh = Object.values(map).flat().map(p => p[0]).sort((a, b) => Object.keys(b.morphTargetDictionary).length - Object.keys(a.morphTargetDictionary).length)[0];
+  const hb = new THREE.Box3().setFromObject(headMesh), hc = hb.getCenter(new THREE.Vector3());
+  const eyesM = []; model.traverse(o => { if (o.isMesh && /eye(?!lash|brow)/i.test(o.name) && !/head/i.test(o.name)) eyesM.push(o); });
+  if (eyesM.length) { const ec = new THREE.Box3().setFromObject(eyesM[0]).getCenter(new THREE.Vector3()); if (ec.z < hc.z - .005) { model.rotation.y = Math.PI; model.updateMatrixWorld(true); } }
+  model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) { if (m && m.isMeshStandardMaterial) { m.envMapIntensity = .9; if (/skin|head|body/i.test(m.name + o.name) && !/hair|eye|teeth|lash/i.test(m.name + o.name)) { m.emissive = new THREE.Color(0x000000); AV.skinMats.push(m); } } } } });
+  // bones
+  const B = re => findBone(model, re);
+  AV.bones = {head:B(/(^|[:_])Head$/i), neck:B(/(^|[:_])Neck$/i), spine:B(/(^|[:_])Spine2$/i) || B(/(^|[:_])Spine1$/i),
+    eyeL:B(/(^|[:_])LeftEye$/i), eyeR:B(/(^|[:_])RightEye$/i),
+    armL:B(/(^|[:_])LeftArm$/i), foreL:B(/(^|[:_])LeftForeArm$/i), handL:B(/(^|[:_])LeftHand$/i),
+    armR:B(/(^|[:_])RightArm$/i), foreR:B(/(^|[:_])RightForeArm$/i), handR:B(/(^|[:_])RightHand$/i)};
+  // relax T-pose: arms down by her sides
+  const fw = model.rotation.y ? -1 : 1;
+  pointBone(AV.bones.armL, AV.bones.foreL, new THREE.Vector3(.22 * fw, -1, .02 * fw));
+  pointBone(AV.bones.foreL, AV.bones.handL, new THREE.Vector3(.12 * fw, -1, .22 * fw));
+  pointBone(AV.bones.armR, AV.bones.foreR, new THREE.Vector3(-.22 * fw, -1, .02 * fw));
+  pointBone(AV.bones.foreR, AV.bones.handR, new THREE.Vector3(-.12 * fw, -1, .22 * fw));
+  for (const b of Object.values(AV.bones)) if (b) AV.rest[b.uuid] = b.quaternion.clone();
+  // frame head & shoulders
+  model.updateMatrixWorld(true);
+  const hb2 = new THREE.Box3().setFromObject(headMesh); AV.headBox = hb2;
+  AV.emo = {}; AV.vis = {};
+  avatarMode = true; proc.visible = false;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  scene.environment = envTex; setLights(true);
+  resize(); setEmotion(currentEmotion, emoIntensity);
+  return AV.info;
+}
+function unloadAvatar() {
+  if (AV.model) scene.remove(AV.model);
+  AV.model = null; avatarMode = false; proc.visible = true;
+  renderer.toneMapping = THREE.NoToneMapping; scene.environment = null; setLights(false); resize();
+}
+function setMorph(name, v) { const l = AV.map[name]; if (l) for (const [m, i] of l) m.morphTargetInfluences[i] = v; }
+
+// per-frame drive
+let avBlink = 0, avBlinkT = -1, avNextBlink = 1.5, avDouble = false, avSacT = 0, avSac = [0, 0], microT = 3, micro = {}, nodImp = 0;
+function driveAvatar(dt, t) {
+  const f = FACS[currentEmotion] || FACS.neutral, k = emoIntensity;
+  // emotion layer (slow, ~200ms)
+  const tgt = {};
+  for (const n in f.m) tgt[n] = f.m[n] * k;
+  // micro-expressions: tiny flickers that make a face feel alive
+  microT -= dt; if (microT <= 0) { microT = 2.5 + Math.random() * 4;
+    const pool = [{browInnerUp:.12}, ex({browOuterUp_:.1}), ex({mouthSmile_:.08}), ex({cheekSquint_:.08}), {mouthPressLeft:.12}, ex({noseSneer_:.05})];
+    micro = pool[Math.floor(Math.random() * pool.length)]; setTimeout(() => micro = {}, 350 + Math.random() * 500); }
+  for (const n in micro) tgt[n] = (tgt[n] || 0) + micro[n];
+  const ease = 1 - Math.pow(.004, dt);
+  for (const n of new Set([...Object.keys(tgt), ...Object.keys(AV.emo)])) AV.emo[n] = (AV.emo[n] || 0) + ((tgt[n] || 0) - (AV.emo[n] || 0)) * ease;
+
+  // speech layer (fast)
+  const ph = currentPhone(t);
+  const visEase = 1 - Math.pow(.00002, dt);
+  for (const v of VISEMES) { const target = ph && ph.v === v ? ph.w * .85 : 0; AV.vis[v] = (AV.vis[v] || 0) + (target - (AV.vis[v] || 0)) * visEase; }
+  const talking = !!ph;
+
+  const out = {};
+  for (const n in AV.emo) out[n] = AV.emo[n] * (talking && MOUTH_KEYS.test(n) ? .35 : 1);
+  if (AV.hasVis) { for (const v of VISEMES) out['viseme_' + v] = AV.vis[v]; }
+  else for (const v of VISEMES) { const w = AV.vis[v]; if (w > .01) for (const n in VIS_ARKIT[v]) out[n] = (out[n] || 0) + VIS_ARKIT[v][n] * w; }
+  if (talking) { out.browInnerUp = (out.browInnerUp || 0) + nodImp * .25; }
+
+  // blinks (with occasional double-blink), suppressed while winking side is closed
+  avNextBlink -= dt;
+  if (avNextBlink <= 0 && avBlinkT < 0) { avBlinkT = 0; avDouble = Math.random() < .18; avNextBlink = 2 + Math.random() * 4.5; }
+  if (avBlinkT >= 0) { avBlinkT += dt; const d = .17; avBlink = Math.sin(Math.min(1, avBlinkT / d) * Math.PI);
+    if (avBlinkT > d) { if (avDouble) { avDouble = false; avBlinkT = -.08; } else avBlinkT = -1; } } else avBlink = 0;
+  for (const s of SIDE) out['eyeBlink' + s] = Math.min(1, (out['eyeBlink' + s] || 0) + avBlink * (1 - (out['eyeBlink' + s] || 0)));
+
+  // gaze: emotion gaze + saccades; eyes lead, lids follow
+  avSacT -= dt; if (avSacT <= 0) { avSacT = .5 + Math.random() * 2; avSac = [(Math.random() - .5) * .16, (Math.random() - .5) * .1]; }
+  const gx = (f.g[0] * k) + avSac[0], gy = (f.g[1] * k) + avSac[1];
+  AV.gx = (AV.gx || 0) + (gx - (AV.gx || 0)) * (1 - Math.pow(.0001, dt));
+  AV.gy = (AV.gy || 0) + (gy - (AV.gy || 0)) * (1 - Math.pow(.0001, dt));
+  const X = AV.gx, Y = AV.gy;
+  out.eyeLookOutLeft = Math.max(0, X); out.eyeLookInRight = Math.max(0, X);
+  out.eyeLookInLeft = Math.max(0, -X); out.eyeLookOutRight = Math.max(0, -X);
+  out.eyeLookUpLeft = out.eyeLookUpRight = Math.max(0, Y);
+  out.eyeLookDownLeft = out.eyeLookDownRight = Math.max(0, -Y);
+  const fw = AV.model.rotation.y ? -1 : 1;
+  turnBone(AV.bones.eyeL, -Y * .32 * fw, X * .42 * fw, 0); turnBone(AV.bones.eyeR, -Y * .32 * fw, X * .42 * fw, 0);
+
+  for (const n in out) setMorph(n, Math.max(0, Math.min(1, out[n])));
+  for (const n in AV.last || {}) if (!(n in out)) setMorph(n, 0);
+  AV.last = out;
+
+  // head: emotion pose + idle sway + speech nods + tremor
+  nodImp *= Math.pow(.05, dt);
+  const tr = (f.tremor || 0) * k;
+  AV.h = AV.h || [0, 0, 0];
+  const hp = [f.h[0] * k, f.h[1] * k, f.h[2] * k];
+  for (let i = 0; i < 3; i++) AV.h[i] += (hp[i] - AV.h[i]) * (1 - Math.pow(.02, dt));
+  if (AV.bones.spine) turnBone(AV.bones.spine, Math.sin(t * 1.3) * .012 * fw, 0, 0);   // breathing
+  const pitch = fw * (AV.h[0] * .6 + Math.sin(t * .7) * .018 + (talking ? Math.sin(t * 2.6) * .022 + nodImp * .06 : 0) + tr * Math.sin(t * 23) * .006);
+  const yaw = (AV.h[1] * .7 + Math.sin(t * .37) * .035 + X * .12) * fw + tr * Math.sin(t * 19) * .005;
+  const roll = (AV.h[2] * .55 + Math.sin(t * .5) * .015) * fw;
+  turnBone(AV.bones.neck, pitch * .4, yaw * .4, roll * .4);
+  turnBone(AV.bones.head, pitch * .6, yaw * .6, roll * .6);
+
+  // blush via skin emissive
+  const bl = (f.blush || 0) * k;
+  AV.blush = (AV.blush || 0) + (bl - (AV.blush || 0)) * (1 - Math.pow(.05, dt));
+  for (const m of AV.skinMats) m.emissive.setRGB(.32 * AV.blush * .35, .02 * AV.blush * .35, .05 * AV.blush * .35);
+}
+
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, true); camera.aspect = w / h;
   const portrait = w / h < .9;
-  camera.fov = portrait ? 34 : 30;
-  camera.position.set(0, -.4, portrait ? 7.4 : 6.6);
-  camera.lookAt(0, portrait ? -.74 : -.45, 0);
+  if (avatarMode && AV.headBox) {
+    const c = AV.headBox.getCenter(new THREE.Vector3()), hs = AV.headBox.getSize(new THREE.Vector3()).y;
+    camera.fov = portrait ? 30 : 26; camera.near = .01;
+    const H = hs * (portrait ? 3.3 : 2.7), d = (H / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const ty = c.y - hs * (portrait ? .62 : .35);
+    camera.position.set(c.x, ty + hs * .25, c.z + d); camera.lookAt(c.x, ty, c.z);
+  } else {
+    camera.fov = portrait ? 34 : 30; camera.near = .1;
+    camera.position.set(0, -.4, portrait ? 7.4 : 6.6);
+    camera.lookAt(0, portrait ? -.74 : -.45, 0);
+  }
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
-let lastDraw = '';
+let lastDraw = '', PSO = 0;
 function tick() {
   requestAnimationFrame(tick);
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  if (avatarMode) { driveAvatar(dt, t); renderer.render(scene, camera); return; }
   const ease = 1 - Math.pow(.0015, dt);
   for (const k in P) P[k] += (T[k] - P[k]) * ease;
 
   // speech mouth: syllable-like oscillation
   let so = 0;
-  if (speaking) { speakT += dt; mouthPulse *= Math.pow(.02, dt);
-    so = (.18 + .22 * Math.abs(Math.sin(speakT * 11.5)) * (.6 + .4 * Math.sin(speakT * 3.1)) + mouthPulse * .25) * (P.open > .5 ? .4 : 1); }
+  if (speaking) { speakT += dt; const p = currentPhone(t); PSO = PSO + (((p ? (VIS_OPEN[p.v] ?? .15) * p.w : 0) * (P.open > .5 ? .4 : 1)) - PSO) * (1 - Math.pow(.00002, dt)); so = PSO; } else PSO = 0;
 
   // blinking
   nextBlink -= dt; if (nextBlink <= 0 && blinkT < 0) { blinkT = 0; nextBlink = 2 + Math.random() * 4; }
@@ -450,6 +749,25 @@ $('sSave').onclick = () => {
 };
 $('sClear').onclick = () => { history = []; SS('hist', '[]'); $('log').innerHTML = ''; $('settings').close(); };
 
+// ---- avatar storage (IndexedDB) + boot ----
+const idb = (() => { let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('mehr', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode); const q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+  return {get:k => tx('readonly', s => s.get(k)), set:(k, v) => tx('readwrite', s => s.put(v, k)), del:k => tx('readwrite', s => s.delete(k))}; })();
+async function tryAvatar(url, label) {
+  try { const info = await loadAvatar(url); $('avInfo').textContent = label + ' · ' + info; return true; }
+  catch (e) { $('avInfo').textContent = label + ' failed: ' + e.message; return false; }
+}
+async function bootAvatar() {
+  try { const blob = await idb.get('avatar'); if (blob && await tryAvatar(URL.createObjectURL(blob), 'Your avatar')) return; } catch (e) {}
+  try { const r = await fetch('avatar.glb', {method:'HEAD', cache:'no-store'}); if (r.ok && await tryAvatar('avatar.glb', 'avatar.glb from repo')) return; } catch (e) {}
+  moodChip(currentEmotion.replace('_', ' '));
+}
+$('avPick').onclick = () => $('avFile').click();
+$('avFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('avInfo').textContent = 'Loading ' + f.name + '…';
+  if (await tryAvatar(URL.createObjectURL(f), f.name)) { try { await idb.set('avatar', f); } catch (er) {} } };
+$('avDel').onclick = async () => { try { await idb.del('avatar'); } catch (e) {} unloadAvatar(); $('avInfo').textContent = 'Built-in face.'; };
+bootAvatar();
+
 // expression tester
 const fg = $('faces');
 for (const e of EMOTIONS) { const b = document.createElement('button'); b.textContent = e.replace('_', ' '); b.onclick = () => { setEmotion(e); $('facesDlg').close(); }; fg.appendChild(b); }
@@ -488,16 +806,18 @@ function speak(text, lang) {
     if (!v) { fakeSpeak(text).then(res); if (lang === 'pa') sysNote('No Punjabi voice on this phone — showing text. See ⚙ for how to add one.'); return; }
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.pitch = cfg.pitch; u.rate = lang === 'en' ? 1 : .95;
-    const done = () => { clearTimeout(speakTimer); speaking = false; res(); };
-    u.onstart = () => { speaking = true; speakT = 0; if (convo) ui('speak'); };
-    u.onboundary = () => { mouthPulse = 1; };
+    const done = () => { clearTimeout(speakTimer); speaking = false; stopPhones(); res(); };
+    u.onstart = () => { speaking = true; speakT = 0; startPhones(text, u.rate); SPEECH.active = true; if (convo) ui('speak'); };
+    u.onboundary = e => { if (e.name !== 'sentence') syncPhones(e.charIndex); };
     u.onend = done; u.onerror = done;
     speaking = true; speakT = 0;
     speakTimer = setTimeout(done, 2500 + text.length * 110);   // Android sometimes never fires onend
     speechSynthesis.speak(u);
   });
 }
-function fakeSpeak(text) { speaking = true; speakT = 0; if (convo) ui('speak'); return new Promise(r => setTimeout(() => { speaking = false; r(); }, Math.min(6000, 600 + text.length * 45))); }
+function fakeSpeak(text) { speaking = true; speakT = 0; startPhones(text, 1); if (convo) ui('speak');
+  const ph = SPEECH.phones, dur = ph.length ? ph[ph.length - 1].t + ph[ph.length - 1].d : 600;
+  return new Promise(r => setTimeout(() => { speaking = false; stopPhones(); r(); }, Math.min(20000, dur + 200))); }
 let lastNote = 0; function sysNote(t) { if (Date.now() - lastNote > 20000) { addMsg('sys', t); lastNote = Date.now(); } }
 
 /* ---------------- brain (Gemini) ---------------- */
@@ -605,7 +925,6 @@ $('start').onclick = () => {
   speak(g, cfg.lang).then(() => setEmotion('happy', .4));
   if (!cfg.key) setTimeout(openSettings, 2500);
 };
-})();
 </script>
 </body>
 </html>
